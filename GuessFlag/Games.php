@@ -1,5 +1,7 @@
 <?php
-session_start();
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
 
 $countries = [
     ['Afghanistan', 'af', 'asia_central'],
@@ -88,6 +90,7 @@ $countries = [
     ['Komoro', 'km', 'east_africa'],
     ['Korea Selatan', 'kr', 'asia_east'],
     ['Korea Utara', 'kp', 'asia_east'],
+    ['Kosovo', 'xk', 'europe_south'],
     ['Kosta Rika', 'cr', 'americas_central'],
     ['Kroasia', 'hr', 'europe_south'],
     ['Kuba', 'cu', 'caribbean'],
@@ -102,6 +105,7 @@ $countries = [
     ['Lituania', 'lt', 'nordic'],
     ['Luksemburg', 'lu', 'europe_west'],
     ['Madagaskar', 'mg', 'east_africa'],
+    ['Makedonia Utara', 'mk', 'europe_south'],
     ['Maladewa', 'mv', 'asia_south'],
     ['Malawi', 'mw', 'east_africa'],
     ['Malaysia', 'my', 'sea'],
@@ -124,6 +128,7 @@ $countries = [
     ['Niger', 'ne', 'west_africa'],
     ['Nigeria', 'ng', 'west_africa'],
     ['Nikaragua', 'ni', 'americas_central'],
+    ['Niue', 'nu', 'oceania'],
     ['Norwegia', 'no', 'nordic'],
     ['Oman', 'om', 'middle_east'],
     ['Pakistan', 'pk', 'asia_south'],
@@ -216,7 +221,7 @@ function startGame($mode, $countries) {
 
     $pool = $countries;
     shuffle($pool);
-    $selected = array_slice($pool, 0, $mode);
+    $selected = array_slice($pool, 0, min($mode, count($pool)));
     $questions = [];
 
     foreach ($selected as $country) {
@@ -233,13 +238,10 @@ function startGame($mode, $countries) {
         shuffle($sameRegion);
         shuffle($diffRegion);
 
-        $wrongChoices = [];
-        $wrongChoices = array_merge($wrongChoices, array_slice($sameRegion, 0, 3));
-        
-        $remainingNeeded = 3 - count($wrongChoices);
-        if ($remainingNeeded > 0) {
-            $wrongChoices = array_merge($wrongChoices, array_slice($diffRegion, 0, $remainingNeeded));
-        }
+        $wrongChoices = array_merge(
+            array_slice($sameRegion, 0, 3),
+            array_slice($diffRegion, 0, max(0, 3 - count(array_slice($sameRegion, 0, 3))))
+        );
 
         if (count($wrongChoices) < 3) {
             $fallback = array_values(array_filter($countries, fn($c) => $c[1] !== $country[1]));
@@ -252,17 +254,26 @@ function startGame($mode, $countries) {
         $choices[] = $country;
         shuffle($choices);
 
+        $correctIndex = 0;
+        foreach ($choices as $idx => $choice) {
+            if ($choice[1] === $country[1]) {
+                $correctIndex = $idx;
+                break;
+            }
+        }
+
         $cleanChoices = array_map(fn($c) => [$c[0], $c[1]], $choices);
         $cleanCountry = [$country[0], $country[1]];
 
         $questions[] = [
             'country' => $cleanCountry,
-            'choices' => $cleanChoices
+            'choices' => $cleanChoices,
+            'correct_index' => $correctIndex
         ];
     }
 
     $_SESSION['game'] = [
-        'mode' => $mode,
+        'mode' => count($questions),
         'questions' => $questions,
         'current' => 0,
         'score' => 0,
@@ -274,23 +285,24 @@ function startGame($mode, $countries) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
+    $selfFile = basename($_SERVER['PHP_SELF']);
 
     if ($action === 'start') {
         startGame($_POST['mode'] ?? 25, $countries);
-        header('Location: games.php');
+        header('Location: ' . $selfFile);
         exit;
     }
 
     if ($action === 'restart') {
         $mode = $_SESSION['game']['mode'] ?? 25;
         startGame($mode, $countries);
-        header('Location: games.php');
+        header('Location: ' . $selfFile);
         exit;
     }
 
     if ($action === 'menu') {
         resetGame();
-        header('Location: games.php');
+        header('Location: ' . $selfFile);
         exit;
     }
 
@@ -300,29 +312,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $index = (int)$game['current'];
             $questions = $game['questions'];
 
-            if (!$game['finished'] && isset($questions[$index]) && isset($_POST['answer'])) {
+            if (!$game['finished'] && isset($questions[$index]) && isset($_POST['answer_index'])) {
                 $question = $questions[$index];
-                $selectedCode = strtolower(trim((string)$_POST['answer']));
-                $correctCode = $question['country'][1];
+                $selectedIndex = (int)$_POST['answer_index'];
+                $correctIndex = (int)$question['correct_index'];
 
-                $validCodes = array_map(fn($choice) => $choice[1], $question['choices']);
-
-                if (in_array($selectedCode, $validCodes, true)) {
-                    $game['answered']++;
-                    if ($selectedCode === $correctCode) {
-                        $game['score'] += 10;
-                        $game['last_feedback'] = 'correct';
-                    } else {
-                        $game['last_feedback'] = 'wrong';
-                    }
-                    $game['current']++;
-                    if ($game['current'] >= count($questions)) {
-                        $game['finished'] = true;
-                    }
+                $game['answered']++;
+                if ($selectedIndex === $correctIndex) {
+                    $game['score'] += 10;
+                    $game['last_feedback'] = 'correct';
+                } else {
+                    $game['last_feedback'] = 'wrong';
+                }
+                
+                $game['current']++;
+                if ($game['current'] >= count($questions)) {
+                    $game['finished'] = true;
                 }
             }
         }
-        header('Location: games.php');
+        header('Location: ' . $selfFile);
         exit;
     }
 }
@@ -339,9 +348,9 @@ if ($hasGame) {
 
     if (!$isFinished) {
         $currentIndex = (int)$game['current'];
-        $currentQuestion = $game['questions'][$currentIndex] ?? null;
-
-        if ($currentQuestion === null) {
+        if (isset($game['questions'][$currentIndex])) {
+            $currentQuestion = $game['questions'][$currentIndex];
+        } else {
             $_SESSION['game']['finished'] = true;
             $isFinished = true;
         }
@@ -354,7 +363,6 @@ $answered = $hasGame ? (int)$game['answered'] : 0;
 $currentNumber = $hasGame ? min((int)$game['current'] + 1, $mode) : 1;
 $progress = ($hasGame && $mode > 0) ? min(100, ($answered / $mode) * 100) : 0;
 ?>
-
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -567,11 +575,6 @@ button:hover { transform: translateY(-2px); filter: brightness(1.05); }
     button { font-size: 14px; min-height: 55px; }
     .question { font-size: 18px; }
 }
-@media screen and (max-width: 360px) {
-    .container { padding: 18px 11px; }
-    h1 { font-size: 26px; }
-    button { font-size: 13px; }
-}
 </style>
 </head>
 <body>
@@ -586,7 +589,7 @@ button:hover { transform: translateY(-2px); filter: brightness(1.05); }
     🏆 High Score: <span id="hsValue">0</span> Poin
 </div>
 
-<form method="POST" action="games.php">
+<form method="POST">
 <input type="hidden" name="action" value="start">
 <div class="mode-grid">
 <button class="mode-button" type="submit" name="mode" value="25">25 Soal</button>
@@ -597,7 +600,7 @@ button:hover { transform: translateY(-2px); filter: brightness(1.05); }
 </form>
 
 <button class="library-main-button" type="button" onclick="openLibrary()">
-    📖 Library
+    📖 Library (197 Wilayah)
 </button>
 
 <?php elseif ($isFinished): ?>
@@ -641,11 +644,11 @@ $flagCode = strtolower((string)$currentQuestion['country'][1]);
 
 <img class="flag-image" src="https://flagcdn.com/w640/<?= h($flagCode) ?>.png" alt="Bendera wilayah" onerror="this.onerror=null;this.alt='Bendera gagal dimuat.';this.style.display='none';">
 
-<form method="POST" action="games.php">
+<form method="POST">
 <input type="hidden" name="action" value="answer">
 <div class="choices">
-<?php foreach ($currentQuestion['choices'] as $choice): ?>
-<button class="choice-button" type="submit" name="answer" value="<?= h($choice[1]) ?>">
+<?php foreach ($currentQuestion['choices'] as $index => $choice): ?>
+<button class="choice-button" type="submit" name="answer_index" value="<?= $index ?>">
 <?= h($choice[0]) ?>
 </button>
 <?php endforeach; ?>
@@ -680,7 +683,7 @@ $flagCode = strtolower((string)$currentQuestion['country'][1]);
 <div class="modal-content">
 <h2>⚙️ Pengaturan</h2>
 <p>Apa yang ingin kamu lakukan?</p>
-<form method="POST" action="games.php">
+<form method="POST">
 <button class="setting-action restart-button" type="submit" name="action" value="restart">🔄 Ulangi dari Awal</button>
 <button class="setting-action menu-button" type="submit" name="action" value="menu">🏠 Kembali ke Menu</button>
 </form>
