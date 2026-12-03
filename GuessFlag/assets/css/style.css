@@ -215,18 +215,3 @@ button:hover,
         width: 100%;
     }
 }
-
-/* HP dengan layar sangat kecil */
-@media screen and (max-width: 360px) {
-    .container {
-        padding: 18px 11px;
-    }
-
-    h1 {
-        font-size: 26px;
-    }
-
-    button {
-        font-size: 13px;
-    }
-}
