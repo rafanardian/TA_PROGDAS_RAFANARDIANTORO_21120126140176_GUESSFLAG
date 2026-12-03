@@ -28,7 +28,7 @@ session_start();
             <p>🏆 Jawab pertanyaan dengan benar untuk mendapatkan skor!</p>
         </div>
 
-        <a href="permainan.php" class="btn">
+        <a href="games.php" class="btn">
             MULAI BERMAIN
         </a>
 
