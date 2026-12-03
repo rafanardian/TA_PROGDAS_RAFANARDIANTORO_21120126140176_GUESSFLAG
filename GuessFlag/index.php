@@ -25,7 +25,6 @@ session_start();
         </p>
 
         <div class="info">
-            <p>❤️ Kamu memiliki 3 nyawa</p>
             <p>🏆 Jawab pertanyaan dengan benar untuk mendapatkan skor!</p>
         </div>
 
